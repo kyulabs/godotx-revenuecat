@@ -17,6 +17,7 @@ import com.revenuecat.purchases.interfaces.LogInCallback
 import com.revenuecat.purchases.interfaces.PurchaseCallback
 import com.revenuecat.purchases.interfaces.ReceiveCustomerInfoCallback
 import com.revenuecat.purchases.interfaces.ReceiveOfferingsCallback
+import com.revenuecat.purchases.interfaces.UpdatedCustomerInfoListener
 import com.revenuecat.purchases.models.StoreProduct
 import com.revenuecat.purchases.models.StoreTransaction
 import com.revenuecat.purchases.restorePurchasesWith
@@ -68,6 +69,30 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
         for ((k, v) in pairs) {
             d[k] = v ?: ""
         }
+        return d
+    }
+
+    // kyulabs: every non-subscription purchase (consumables included) RevenueCat knows of, so the game can grant one
+    // whose purchase_result never reached it (app killed mid-purchase, pending payment approved later).
+    // transaction_id = Google order id — the same value purchase_result sends; revenuecat_id = RevenueCat's own id.
+    private fun transactionsOf(info: CustomerInfo): Array<Any> {
+        val list = info.nonSubscriptionTransactions
+        return Array<Any>(list.size) { index ->
+            val t = list[index]
+            Dictionary().apply {
+                this["transaction_id"] = t.storeTransactionId ?: ""
+                this["revenuecat_id"] = t.transactionIdentifier
+                this["product_id"] = t.productIdentifier
+                this["purchase_date"] = t.purchaseDate.time / 1000.0
+                this["is_sandbox"] = t.isSandbox
+            }
+        }
+    }
+
+    private fun customerInfoDict(info: CustomerInfo): Dictionary {
+        val d = Dictionary()
+        d["active_entitlements"] = info.entitlements.active.size
+        d["transactions"] = transactionsOf(info)
         return d
     }
 
@@ -126,6 +151,12 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
 
         Purchases.configure(builder.build())
 
+        // kyulabs: upstream 2.3.0 declares customer_info_changed but never sends it on Android.
+        Purchases.sharedInstance.updatedCustomerInfoListener = UpdatedCustomerInfoListener { info ->
+            currentCustomerInfo = info
+            emitOnMain("customer_info_changed", customerInfoDict(info))
+        }
+
         get_customer_info()
     }
 
@@ -140,10 +171,7 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
 
                 override fun onReceived(customerInfo: CustomerInfo) {
                     currentCustomerInfo = customerInfo
-                    emitOnMain(
-                        "customer_info",
-                        dictOf("active_entitlements" to customerInfo.entitlements.active.size)
-                    )
+                    emitOnMain("customer_info", customerInfoDict(customerInfo))
                 }
             }
         )
@@ -230,13 +258,9 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
 
             val restoredCount = customerInfo.entitlements.active.size
 
-            emitOnMain(
-                "restore_finished",
-                dictOf(
-                    "active_entitlements" to restoredCount,
-                    "restored" to (restoredCount > 0)
-                )
-            )
+            val d = customerInfoDict(customerInfo)
+            d["restored"] = restoredCount > 0
+            emitOnMain("restore_finished", d)
         }
     }
 

@@ -16,6 +16,30 @@ static GodotxRevenueCatDelegate *s_delegate = nullptr;
 static GodotxRevenueCatPaywallDelegate *pw_delegate = nullptr;
 static RCCustomerInfo *currentCustomerInfo = nullptr;
 
+// kyulabs: every non-subscription purchase (consumables included) RevenueCat knows of, so the game can grant one whose
+// purchase_result never reached it (app killed mid-purchase, Ask to Buy, SCA). transaction_id = the StoreKit id — the
+// same value purchase_result sends; revenuecat_id = RevenueCat's own id. Call on the main queue.
+static String godotx_rc_string(NSString *s) {
+    String out;
+    if (s) out.append_utf8(s.UTF8String);
+    return out;
+}
+
+static Array godotx_rc_transactions(RCCustomerInfo *info) {
+    Array arr;
+    if (!info) return arr;
+    for (RCNonSubscriptionTransaction *t in info.nonSubscriptions) {
+        Dictionary o;
+        o["transaction_id"] = godotx_rc_string(t.storeTransactionIdentifier);
+        o["revenuecat_id"] = godotx_rc_string(t.transactionIdentifier);
+        o["product_id"] = godotx_rc_string(t.productIdentifier);
+        o["purchase_date"] = t.purchaseDate ? t.purchaseDate.timeIntervalSince1970 : 0.0;
+        o["is_sandbox"] = (bool)t.isSandbox;
+        arr.append(o);
+    }
+    return arr;
+}
+
 - (void)purchases:(RCPurchases *)purchases receivedUpdatedCustomerInfo:(RCCustomerInfo *)info {
     currentCustomerInfo = info;
     int count = info ? (int)info.entitlements.active.count : 0;
@@ -23,6 +47,7 @@ static RCCustomerInfo *currentCustomerInfo = nullptr;
     dispatch_async(dispatch_get_main_queue(), ^{
         Dictionary d;
         d["active_entitlements"] = count;
+        d["transactions"] = godotx_rc_transactions(info);
         GodotxRevenueCat::get_singleton()->emit_signal("customer_info_changed", d);
     });
 }
@@ -105,6 +130,7 @@ void GodotxRevenueCat::get_customer_info() {
         dispatch_async(dispatch_get_main_queue(), ^{
             Dictionary d;
             d["active_entitlements"] = count;
+            d["transactions"] = godotx_rc_transactions(info);
             if (error) d["error"] = err;
             emit_signal("customer_info", d);
         });
@@ -280,6 +306,7 @@ void GodotxRevenueCat::restore_purchases() {
             Dictionary d;
             d["success"] = success;
             d["active_entitlements"] = count;
+            d["transactions"] = godotx_rc_transactions(info);
             if (error) d["error"] = err;
             emit_signal("restore_finished", d);
         });
