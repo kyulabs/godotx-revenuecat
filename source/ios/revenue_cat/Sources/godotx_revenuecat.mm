@@ -111,6 +111,12 @@ void GodotxRevenueCat::initialize(String api_key, String user_id, bool debug) {
     NSString *api = @(api_key.utf8().get_data());
     NSString *uid = user_id.is_empty() ? nil : @(user_id.utf8().get_data());
     
+    // Clear BEFORE attaching the delegate: setting `delegate` synchronously delivers the cached
+    // CustomerInfo on the main thread (Purchases.delegate -> sendCachedCustomerInfoToDelegateIfExists).
+    // Clearing afterwards wiped it, so has_entitlement() answered false for the boot callback and the
+    // SDK never resent the unchanged info.
+    currentCustomerInfo = nullptr;
+
     [RCPurchases configureWithAPIKey:api appUserID:uid];
     
     if (!s_delegate) {
@@ -118,7 +124,9 @@ void GodotxRevenueCat::initialize(String api_key, String user_id, bool debug) {
     }
     
     [RCPurchases sharedPurchases].delegate = s_delegate;
-    currentCustomerInfo = nullptr;
+
+    // Parity with Android: fetch once so `customer_info` fires with currentCustomerInfo populated.
+    get_customer_info();
 }
 
 void GodotxRevenueCat::get_customer_info() {
