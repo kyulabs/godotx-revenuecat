@@ -23,6 +23,12 @@ arrive as a JavaObject list.
 The game pays every listed transaction it has not recorded (and should guard against paying purchases made before it
 started recording).
 
+## Releases
+| tag | change |
+|---|---|
+| `2.3.0-kyulabs.1` | transaction list + Android `customer_info_changed` (above) |
+| `2.3.0-kyulabs.2` | **iOS** `initialize()` cleared `currentCustomerInfo` *after* attaching the delegate. Setting `delegate` synchronously delivers the cached CustomerInfo on the main thread (`Purchases.delegate` → `sendCachedCustomerInfoToDelegateIfExists`), so the boot callback's `has_entitlement()` always answered false and the SDK never resent the unchanged info — entitlements (ad removal, passes) were not restored at launch. Now cleared before configure, and `initialize()` ends with `get_customer_info()` like Android. Android binaries unchanged from `.1`. |
+
 ## Build
 Same as upstream (`make setup-godot` + headers, then `build-apple` / `build-android`). Only Godot's generated headers are
 needed for the iOS plugin. Android needs `local.properties` with `sdk.dir` and JDK 17.
