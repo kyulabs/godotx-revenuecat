@@ -197,6 +197,7 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
                 d["cancelled"] = false
                 d["active_entitlements"] = 0
                 d["error"] = error.message
+                putErrorDetail(d, error)
                 d["product_id"] = pid
                 d["transaction_id"] = ""
                 emitOnMain("purchase_result", d)
@@ -223,6 +224,7 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
                         d["cancelled"] = userCancelled
                         d["active_entitlements"] = 0
                         d["error"] = error.message
+                        putErrorDetail(d, error)
                         d["product_id"] = pid
                         d["transaction_id"] = ""
                         emitOnMain("purchase_result", d)
@@ -444,5 +446,16 @@ class RevenueCatPlugin(godot: Godot) : GodotPlugin(godot) {
             a.unregisterReceiver(paywallReceiver)
             paywallReceiver = null
         }
+    }
+
+    /** kyulabs.3: 실패 원인을 게임이 기록할 수 있게 코드까지 준다 (기존 키는 그대로). */
+    private fun putErrorDetail(d: Dictionary, error: PurchasesError) {
+        d["error_code"] = error.code.code
+        d["error_name"] = error.code.name
+        val underlying = error.underlyingErrorMessage ?: ""
+        d["underlying_error"] = underlying
+        // Google Play Billing 응답 코드 (RevenueCat 이 underlying 메시지에 남긴 값). 못 찾으면 -99
+        val m = Regex("""(?:BillingResponseCode|responseCode|ErrorCode)[:=\s]+(-?\d+)""", RegexOption.IGNORE_CASE).find(underlying)
+        d["billing_response_code"] = m?.groupValues?.get(1)?.toIntOrNull() ?: -99
     }
 }
